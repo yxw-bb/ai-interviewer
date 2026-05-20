@@ -1,11 +1,15 @@
-"""Flask主应用：路由 + 面试编排"""
+"""Flask主应用：路由 + 面试编排（DB存储状态）"""
 import os
 import uuid
-from flask import Flask, render_template, request, redirect, url_for, session, jsonify
+from flask import Flask, render_template, request, redirect, url_for, session
 from werkzeug.utils import secure_filename
 
 from config import MAX_QUESTIONS
-from database import init_db, create_interview, save_qa, complete_interview, save_report, get_interview_detail, get_interview_history
+from database import (
+    init_db, create_interview, save_qa, complete_interview, save_report,
+    get_interview_detail, get_interview_history,
+    save_interview_state, get_interview_state,
+)
 from pdf_parser import parse_resume_pdf
 from agents import ask_question_node, decide_next_node
 from langgraph_workflow import run_preparation, run_evaluation
@@ -17,76 +21,89 @@ UPLOAD_DIR = os.path.join(os.path.dirname(__file__), "uploads")
 os.makedirs(UPLOAD_DIR, exist_ok=True)
 
 
+def _load_answers(interview_id: int) -> list[dict]:
+    """从DB加载已有的回答"""
+    detail = get_interview_detail(interview_id)
+    answers = []
+    for qa in detail.get("qa", []):
+        answers.append({
+            "question": qa["question"],
+            "answer": qa["answer"],
+            "q_index": qa["question_number"] - 1,
+            "follow_up": qa["follow_up_round"],
+        })
+    return answers
+
+
 @app.route("/")
 def index():
-    """首页"""
     history = get_interview_history(limit=10)
     return render_template("index.html", history=history)
 
 
 @app.route("/start", methods=["POST"])
 def start_interview():
-    """上传简历 → 解析 → 生成题纲 → 进入面试"""
+    """上传简历 → LangGraph准备阶段 → 进入面试"""
     file = request.files.get("resume")
     job_direction = request.form.get("job_direction", "")
     difficulty = request.form.get("difficulty", "实习面试")
 
     resume_text = ""
-    if file and file.filename.endswith(".pdf"):
+    if file and file.filename:
         filepath = os.path.join(UPLOAD_DIR, secure_filename(file.filename))
         file.save(filepath)
-        resume_text = parse_resume_pdf(filepath)
+        if file.filename.endswith(".pdf"):
+            resume_text = parse_resume_pdf(filepath)
+        elif file.filename.endswith(".txt"):
+            with open(filepath, "r", encoding="utf-8") as f:
+                resume_text = f.read()
 
-    # LangGraph阶段A：解析简历 + 生成题纲
+    # LangGraph阶段A
     prep_result = run_preparation(resume_text, job_direction, difficulty)
+    questions = prep_result.get("questions", [])
 
     # 存入数据库
     interview_id = create_interview(resume_text, job_direction, difficulty)
-
-    # 把题纲存到session
-    session[f"interview_{interview_id}"] = {
-        "questions": prep_result.get("questions", []),
-        "current_q_index": 0,
-        "follow_up_count": 0,
-        "answers": [],
-        "job_direction": job_direction,
-        "difficulty": difficulty,
-    }
+    save_interview_state(interview_id, questions, 0, 0)
 
     return redirect(url_for("interview_page", interview_id=interview_id))
 
 
 @app.route("/interview/<int:interview_id>")
 def interview_page(interview_id):
-    """面试对话页"""
-    key = f"interview_{interview_id}"
-    state = session.get(key)
+    """面试对话页——从DB读状态"""
+    state = get_interview_state(interview_id)
     if not state:
-        detail = get_interview_detail(interview_id)
-        if detail["interview"] and detail["interview"]["status"] == "in_progress":
-            return "面试状态异常，请重新开始", 400
         return redirect(url_for("report_page", interview_id=interview_id))
 
-    # 当前是否是刚进入（需要出第一题）
-    if not request.args.get("answered"):
-        q = ask_question_node({
-            "questions": state["questions"],
-            "current_q_index": state["current_q_index"],
-            "follow_up_count": state["follow_up_count"],
-            "answers": state["answers"],
-        })
-        state["current_question"] = q.get("current_question", "")
-        session[key] = state
+    questions = state["questions"]
+    q_idx = state["current_q_index"]
+    follow_up = state["follow_up_count"]
+
+    if q_idx >= len(questions):
+        return redirect(url_for("report_page", interview_id=interview_id))
+
+    # 加载已有回答
+    answers = _load_answers(interview_id)
+
+    # 生成当前问题（首次进入或回答后刷新都走这里）
+    current_q = ask_question_node({
+        "questions": questions,
+        "current_q_index": q_idx,
+        "follow_up_count": follow_up,
+        "answers": answers,
+    })
+    current_question = current_q.get("current_question", "")
 
     detail = get_interview_detail(interview_id)
 
     return render_template(
         "interview.html",
         interview_id=interview_id,
-        question=state.get("current_question", ""),
-        q_index=state["current_q_index"],
-        total_q=len(state["questions"]),
-        follow_up=state["follow_up_count"],
+        question=current_question,
+        q_index=q_idx,
+        total_q=len(questions),
+        follow_up=follow_up,
         history=detail["qa"],
         job=state["job_direction"],
         difficulty=state["difficulty"],
@@ -95,9 +112,8 @@ def interview_page(interview_id):
 
 @app.route("/interview/<int:interview_id>/answer", methods=["POST"])
 def submit_answer(interview_id):
-    """用户提交回答 → LLM判断 → 追问/下一题/结束"""
-    key = f"interview_{interview_id}"
-    state = session.get(key)
+    """用户提交回答 → LLM决策 → 更新DB → 返回"""
+    state = get_interview_state(interview_id)
     if not state:
         return redirect(url_for("index"))
 
@@ -105,38 +121,44 @@ def submit_answer(interview_id):
     if not answer_text:
         return redirect(url_for("interview_page", interview_id=interview_id))
 
-    # 保存回答
-    q_idx = state["current_q_index"]
     questions = state["questions"]
-    question_text = questions[q_idx]["question"] if q_idx < len(questions) else ""
+    q_idx = state["current_q_index"]
+    follow_up = state["follow_up_count"]
+    answers = _load_answers(interview_id)
 
-    state["answers"].append({
+    # 当前题目的原始问题
+    question_text = questions[q_idx]["question"] if q_idx < len(questions) else ""
+    answers.append({
         "question": question_text,
         "answer": answer_text,
         "q_index": q_idx,
-        "follow_up": state["follow_up_count"],
+        "follow_up": follow_up,
     })
 
-    save_qa(interview_id, q_idx + 1, question_text, answer_text, state["follow_up_count"])
+    # 存QA记录
+    save_qa(interview_id, q_idx + 1, question_text, answer_text, follow_up)
 
     # LLM决策
     decision = decide_next_node({
         "questions": questions,
         "current_q_index": q_idx,
-        "follow_up_count": state["follow_up_count"],
-        "answers": state["answers"],
+        "follow_up_count": follow_up,
+        "answers": answers,
     })
 
     action = decision.get("next_action", "next_question")
-    state["current_q_index"] = decision.get("current_q_index", q_idx + 1)
-    state["follow_up_count"] = decision.get("follow_up_count", 0)
-    session[key] = state
+    new_q_idx = decision.get("current_q_index", q_idx + 1)
+    new_follow_up = decision.get("follow_up_count", 0)
 
-    if action == "end_interview" or state["current_q_index"] >= len(questions):
-        # 进入评估阶段——LangGraph并行评估
+    # 更新DB状态
+    save_interview_state(interview_id, questions, new_q_idx, new_follow_up)
+
+    # 判断是否结束
+    if action == "end_interview" or new_q_idx >= len(questions):
         complete_interview(interview_id)
 
-        eval_result = run_evaluation(questions, state["answers"])
+        # LangGraph阶段B：并行评估
+        eval_result = run_evaluation(questions, answers)
 
         report = {
             "total_score": eval_result.get("total_score", 0),
@@ -163,16 +185,13 @@ def submit_answer(interview_id):
             report["evaluation"],
             report["suggestions"],
         )
-
-        session.pop(key, None)
         return redirect(url_for("report_page", interview_id=interview_id))
 
-    return redirect(url_for("interview_page", interview_id=interview_id, answered="1"))
+    return redirect(url_for("interview_page", interview_id=interview_id))
 
 
 @app.route("/report/<int:interview_id>")
 def report_page(interview_id):
-    """面试报告页"""
     detail = get_interview_detail(interview_id)
     if not detail["report"]:
         return "报告尚未生成", 404
@@ -187,7 +206,6 @@ def report_page(interview_id):
 
 @app.route("/history")
 def history_page():
-    """历史记录页"""
     history = get_interview_history(limit=50)
     return render_template("history.html", history=history)
 

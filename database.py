@@ -18,6 +18,9 @@ def init_db():
             resume_text TEXT,
             job_direction TEXT,
             difficulty TEXT,
+            questions_json TEXT,
+            current_q_index INTEGER DEFAULT 0,
+            follow_up_count INTEGER DEFAULT 0,
             status TEXT DEFAULT 'in_progress',
             created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
         );
@@ -60,6 +63,35 @@ def create_interview(resume_text: str, job_direction: str, difficulty: str) -> i
     interview_id = cur.lastrowid
     conn.close()
     return interview_id
+
+
+def save_interview_state(interview_id: int, questions: list, q_index: int,
+                          follow_up: int):
+    conn = get_db()
+    conn.execute(
+        """UPDATE interviews SET questions_json=?, current_q_index=?, follow_up_count=?
+           WHERE id=?""",
+        (json.dumps(questions, ensure_ascii=False), q_index, follow_up, interview_id),
+    )
+    conn.commit()
+    conn.close()
+
+
+def get_interview_state(interview_id: int) -> dict:
+    conn = get_db()
+    row = conn.execute("SELECT * FROM interviews WHERE id=?", (interview_id,)).fetchone()
+    conn.close()
+    if not row:
+        return None
+    row = dict(row)
+    questions = json.loads(row.get("questions_json", "[]")) if row.get("questions_json") else []
+    return {
+        "questions": questions,
+        "current_q_index": row.get("current_q_index", 0),
+        "follow_up_count": row.get("follow_up_count", 0),
+        "job_direction": row.get("job_direction", ""),
+        "difficulty": row.get("difficulty", ""),
+    }
 
 
 def save_qa(interview_id: int, question_number: int, question: str,
