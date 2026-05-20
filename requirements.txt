@@ -1,0 +1,6 @@
+flask
+langgraph
+langgraph-sdk
+openai
+python-dotenv
+pypdf

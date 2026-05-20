@@ -1,0 +1,114 @@
+{% extends "base.html" %}
+{% block title %}AI面试官训练平台{% endblock %}
+
+{% block content %}
+<div class="card" style="text-align: center; padding: 48px;">
+    <h1 style="font-size: 28px; margin-bottom: 8px;">🤖 AI面试官训练平台</h1>
+    <p class="text-muted" style="font-size: 16px;">上传简历 · 选方向 · 真实模拟面试 · 专业评估报告</p>
+</div>
+
+<div class="flex-row">
+    <div class="card" style="flex: 2;">
+        <h2>🚀 开始新面试</h2>
+        <form action="/start" method="POST" enctype="multipart/form-data">
+            <div class="form-group">
+                <label>📤 上传简历（PDF）</label>
+                <input type="file" name="resume" accept=".pdf" required style="padding: 8px;">
+            </div>
+
+            <div class="flex-row">
+                <div class="form-group">
+                    <label>🎯 岗位方向</label>
+                    <select name="job_direction" required>
+                        <option value="">-- 选择 --</option>
+                        <option>后端开发工程师</option>
+                        <option>前端开发工程师</option>
+                        <option>算法工程师</option>
+                        <option>数据分析师</option>
+                        <option>AI产品经理</option>
+                        <option>测试开发工程师</option>
+                        <option>运维开发工程师</option>
+                        <option>客户端开发工程师</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label>📊 面试难度</label>
+                    <select name="difficulty">
+                        <option>实习面试</option>
+                        <option>校招面试</option>
+                        <option>社招面试（1-3年）</option>
+                    </select>
+                </div>
+            </div>
+
+            <button type="submit" class="btn btn-primary" style="width: 100%; margin-top: 8px;">
+                开始面试 →
+            </button>
+        </form>
+    </div>
+
+    <div class="card" style="flex: 1;">
+        <h2>💡 工作流程</h2>
+        <div style="line-height: 2.2; font-size: 14px;">
+            <p>1️⃣ 上传简历（PDF）</p>
+            <p>2️⃣ AI解析你的技能和项目</p>
+            <p>3️⃣ 根据岗位方向生成面试题</p>
+            <p>4️⃣ 多轮追问，模拟真实压力</p>
+            <p>5️⃣ 多Agent并行评分</p>
+            <p>6️⃣ 生成完整评估报告</p>
+        </div>
+        <p class="text-muted" style="margin-top: 12px;">
+            ⚡ 基于LangGraph多Agent编排<br>
+            🧠 每次面试动态出题，不一成不变
+        </p>
+    </div>
+</div>
+
+{% if history %}
+<div class="card">
+    <h2>📋 最近面试</h2>
+    <table>
+        <thead>
+            <tr>
+                <th>时间</th>
+                <th>方向</th>
+                <th>难度</th>
+                <th>状态</th>
+                <th>分数</th>
+                <th>操作</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for h in history %}
+            <tr>
+                <td>{{ h.created_at[:10] }}</td>
+                <td>{{ h.job_direction }}</td>
+                <td>{{ h.difficulty }}</td>
+                <td>
+                    {% if h.status == 'completed' %}
+                        <span class="badge badge-success">已完成</span>
+                    {% else %}
+                        <span class="badge badge-warning">进行中</span>
+                    {% endif %}
+                </td>
+                <td>
+                    {% if h.total_score %}
+                        <strong>{{ h.total_score }}</strong>/100
+                    {% else %}
+                        -
+                    {% endif %}
+                </td>
+                <td>
+                    {% if h.status == 'completed' %}
+                        <a href="/report/{{ h.id }}">查看报告</a>
+                    {% else %}
+                        <a href="/interview/{{ h.id }}">继续面试</a>
+                    {% endif %}
+                </td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</div>
+{% endif %}
+{% endblock %}

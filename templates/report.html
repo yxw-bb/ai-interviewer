@@ -1,0 +1,113 @@
+{% extends "base.html" %}
+{% block title %}面试报告{% endblock %}
+
+{% block extra_head %}
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+{% endblock %}
+
+{% block content %}
+<div class="card" style="text-align: center; padding: 32px;">
+    <h1 style="font-size: 42px; color: {% if report.total_score >= 80 %}#28a745{% elif report.total_score >= 60 %}#f0ad4e{% else %}#e63946{% endif %}; margin-bottom: 4px;">
+        {{ report.total_score }}
+    </h1>
+    <p style="font-size: 18px; color: #6c757d;">总分 / 100</p>
+    <p class="text-muted">
+        {{ interview.job_direction }} · {{ interview.difficulty }} · {{ interview.created_at[:10] }}
+    </p>
+</div>
+
+<div class="flex-row">
+    <!-- 雷达图 -->
+    <div class="card" style="flex: 1; text-align: center;">
+        <h2>📊 能力雷达图</h2>
+        <canvas id="radarChart" height="280"></canvas>
+    </div>
+
+    <!-- 分数明细 -->
+    <div class="card" style="flex: 1;">
+        <h2>📋 分数明细</h2>
+        <table>
+            <tr><td>技术深度</td><td style="text-align: right;"><strong>{{ report.tech_score }}</strong>/100</td></tr>
+            <tr><td>沟通表达</td><td style="text-align: right;"><strong>{{ report.comm_score }}</strong>/100</td></tr>
+            <tr><td>逻辑思维</td><td style="text-align: right;"><strong>{{ report.logic_score }}</strong>/100</td></tr>
+            <tr><td>应变能力</td><td style="text-align: right;"><strong>{{ report.adapt_score }}</strong>/100</td></tr>
+            <tr><td>项目经验</td><td style="text-align: right;"><strong>{{ report.project_score }}</strong>/100</td></tr>
+        </table>
+    </div>
+</div>
+
+<!-- 逐题点评 -->
+<div class="card">
+    <h2>🔍 逐题点评</h2>
+    {% set tech_evals = report.evaluation.get('tech', []) %}
+    {% for ev in tech_evals %}
+    <div style="background: #f8f9fa; padding: 16px; border-radius: 8px; margin-bottom: 12px;">
+        <strong>第{{ loop.index }}题：</strong>{{ ev.question[:150] }}{% if ev.question|length > 150 %}...{% endif %}
+        <div class="flex-row" style="margin-top: 8px; font-size: 14px;">
+            <div style="flex: 1;">
+                ✅ <strong>亮点：</strong>
+                {% for g in ev.get('good_points', []) %}
+                    <li>{{ g }}</li>
+                {% else %}
+                    <span class="text-muted">无</span>
+                {% endfor %}
+            </div>
+            <div style="flex: 1;">
+                ⚠️ <strong>不足：</strong>
+                {% for w in ev.get('weak_points', []) %}
+                    <li>{{ w }}</li>
+                {% else %}
+                    <span class="text-muted">无</span>
+                {% endfor %}
+            </div>
+        </div>
+        {% if ev.get('tip') %}
+        <p style="margin-top: 8px;">💡 {{ ev.tip }}</p>
+        {% endif %}
+    </div>
+    {% endfor %}
+</div>
+
+<!-- 改进建议 -->
+<div class="card">
+    <h2>🎯 改进建议</h2>
+    <div style="white-space: pre-line; line-height: 1.8; font-size: 15px;">
+        {{ report.suggestions }}
+    </div>
+</div>
+
+<div style="text-align: center; margin-top: 8px;">
+    <a href="/" class="btn btn-primary">再来一次</a>
+    <a href="/history" class="btn btn-secondary" style="margin-left: 8px;">查看历史</a>
+</div>
+
+<script>
+new Chart(document.getElementById('radarChart'), {
+    type: 'radar',
+    data: {
+        labels: ['技术深度', '沟通表达', '逻辑思维', '应变能力', '项目经验'],
+        datasets: [{
+            label: '你的能力分布',
+            data: [{{ report.tech_score }}, {{ report.comm_score }}, {{ report.logic_score }}, {{ report.adapt_score }}, {{ report.project_score }}],
+            backgroundColor: 'rgba(67, 97, 238, 0.15)',
+            borderColor: 'rgba(67, 97, 238, 0.8)',
+            borderWidth: 2,
+            pointBackgroundColor: '#4361ee',
+            pointRadius: 4,
+        }]
+    },
+    options: {
+        responsive: true,
+        scales: {
+            r: {
+                beginAtZero: true,
+                max: 100,
+                ticks: { stepSize: 20, font: { size: 10 } },
+                pointLabels: { font: { size: 12 } }
+            }
+        },
+        plugins: { legend: { display: false } }
+    }
+});
+</script>
+{% endblock %}
