@@ -1,0 +1,19 @@
+杨希望
+佛山大学 | 数学与应用数学（人工智能） | 2023-2027 | 本科
+
+技能：Python, Pandas, NumPy, Scikit-learn, Flask, LangGraph, DeepSeek API, Streamlit, SQL
+
+项目经历：
+1. RAG智能文档问答系统 | 2026.05
+基于RAG架构开发多文档智能问答平台。采用BM25关键词检索+GTE语义向量检索混合策略，RRF算法融合双路召回。实现多轮上下文对话与答案来源追溯。技术栈：Python + DeepSeek + ChromaDB + Streamlit。
+
+2. AI数据洞察报告生成器 | 2026.05
+基于LLM开发一键式数据分析报告平台。上传CSV/Excel自动执行6步分析流程（概览/统计/相关性/趋势/对比/建议）。设计subprocess沙箱隔离执行LLM生成的Python代码。技术栈：FastAPI + Streamlit + Pandas + Matplotlib。
+
+3. 用户消费行为分析 | 2025.09
+对2200+用户消费数据清洗分析，使用Pandas/NumPy完成缺失值处理和特征标准化。构建PCA+KMeans聚类模型划分用户群体，输出数据可视化报告。
+
+实习经历：广州云天数据技术有限公司 | 数据分析实习生 | 2025.07-2025.09
+使用Python完成用户数据清洗与基础分析，按时交付分析结果。
+
+英语：CET-4

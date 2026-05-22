@@ -42,8 +42,14 @@
     <div style="margin-bottom: 16px;">
         <div style="display: flex; align-items: flex-start; gap: 10px;">
             <span style="font-size: 24px;">🤖</span>
-            <div style="background: #e8edff; padding: 12px 16px; border-radius: 12px; max-width: 85%;">
-                <strong>面试官：</strong>{{ question }}
+            <div style="background: {% if follow_up > 0 %}#fff3cd{% else %}#e8edff{% endif %}; padding: 12px 16px; border-radius: 12px; max-width: 85%; border: {% if follow_up > 0 %}2px solid #ffc107{% else %}none{% endif %};">
+                <strong>面试官：</strong>
+                {% if follow_up > 0 %}
+                    <span class="badge badge-warning" style="margin-right: 6px;">🔍 追问</span>
+                {% else %}
+                    <span class="badge badge-info" style="margin-right: 6px;">📝 第{{ q_index + 1 }}题</span>
+                {% endif %}
+                {{ question }}
             </div>
         </div>
     </div>
@@ -53,6 +59,7 @@
 <!-- 回答区 -->
 <div class="card">
     <form action="/interview/{{ interview_id }}/answer" method="POST">
+        <input type="hidden" name="actual_question" value="{{ question }}">
         <div class="form-group">
             <label>✍️ 输入你的回答</label>
             <textarea name="answer" rows="4" placeholder="在这里输入你的回答...&#10;&#10;提示：&#10;- 尽量具体，举实际例子&#10;- 结构化表达（分点、分步骤）&#10;- 不会的诚实说，展示思考过程" required autofocus></textarea>

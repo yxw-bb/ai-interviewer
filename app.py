@@ -126,17 +126,20 @@ def submit_answer(interview_id):
     follow_up = state["follow_up_count"]
     answers = _load_answers(interview_id)
 
-    # 当前题目的原始问题
-    question_text = questions[q_idx]["question"] if q_idx < len(questions) else ""
+    # 保存实际问的问题（追问时问题文本和原题不同）
+    actual_question = request.form.get("actual_question", "")
+    if not actual_question:
+        actual_question = questions[q_idx]["question"] if q_idx < len(questions) else ""
+
     answers.append({
-        "question": question_text,
+        "question": actual_question,
         "answer": answer_text,
         "q_index": q_idx,
         "follow_up": follow_up,
     })
 
-    # 存QA记录
-    save_qa(interview_id, q_idx + 1, question_text, answer_text, follow_up)
+    # 存QA记录——用实际问的问题
+    save_qa(interview_id, q_idx + 1, actual_question, answer_text, follow_up)
 
     # LLM决策
     decision = decide_next_node({
@@ -158,7 +161,21 @@ def submit_answer(interview_id):
         complete_interview(interview_id)
 
         # LangGraph阶段B：并行评估
-        eval_result = run_evaluation(questions, answers)
+        # 只评估实际回答过的题目（去重，用实际问的问题文本）
+        seen_indices = set()
+        actual_qa = []
+        for a in answers:
+            qi = a.get("q_index", 0)
+            if qi not in seen_indices:
+                seen_indices.add(qi)
+                actual_qa.append({
+                    "question": a["question"],  # 用实际问的问题，不是原始题目
+                    "answer": a["answer"],
+                    "q_index": qi,
+                    "follow_up": a.get("follow_up", 0),
+                })
+        actual_questions = [{"question": qa["question"]} for qa in actual_qa]
+        eval_result = run_evaluation(actual_questions, actual_qa)
 
         report = {
             "total_score": eval_result.get("total_score", 0),
@@ -192,14 +209,23 @@ def submit_answer(interview_id):
 
 @app.route("/report/<int:interview_id>")
 def report_page(interview_id):
+    import json
     detail = get_interview_detail(interview_id)
     if not detail["report"]:
         return "报告尚未生成", 404
 
+    report = detail["report"].copy()
+    # evaluation_json是JSON字符串，解析为dict供模板使用
+    if isinstance(report.get("evaluation_json"), str):
+        try:
+            report["evaluation"] = json.loads(report["evaluation_json"])
+        except json.JSONDecodeError:
+            report["evaluation"] = {"tech": [], "comm": []}
+
     return render_template(
         "report.html",
         interview=detail["interview"],
-        report=detail["report"],
+        report=report,
         qa=detail["qa"],
     )
 
